@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+:root{--yesil:#16a34a;--kirmizi:#dc2626;--mavi:#2563eb;--zemin:#f3f4f6;--yazi:#111827;--gri:#6b7280}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--zemin);color:var(--yazi);-webkit-tap-highlight-color:transparent}
+header{display:flex;justify-content:space-between;align-items:center;background:var(--yazi);color:#fff;padding:10px 16px;position:sticky;top:0;z-index:5}
+.etiket{font-size:11px;letter-spacing:.08em;opacity:.7}
+.buyuk{font-size:28px;font-weight:700;line-height:1.1}
+.sag{text-align:right}
+main{padding:12px;max-width:560px;margin:0 auto}
+#okuyucuKutu{position:relative;background:#000;border-radius:12px;overflow:hidden;min-height:200px}
+#okuyucu{width:100%}
+#okuyucu video{width:100%!important;display:block}
+#kameraKapali{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9ca3af;text-align:center;padding:16px}
+.satir{display:flex;gap:8px;margin-top:10px}
+button{font:inherit;border:0;border-radius:10px;padding:14px 16px;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5}
+.ana{flex:1;background:var(--mavi);color:#fff}
+.ikincil{background:#e5e7eb;color:var(--yazi)}
+.sonuc{margin-top:10px;padding:14px;border-radius:10px;font-size:18px;font-weight:600;text-align:center;background:#fff;word-break:break-all;min-height:56px}
+.sonuc.ok{background:#dcfce7;color:#14532d}
+.sonuc.hata{background:#fee2e2;color:#7f1d1d}
+.sonuc.uyari{background:#fef3c7;color:#78350f}
+.sonuc.bekle{background:#e0e7ff;color:#1e3a8a}
+input{flex:1;min-width:0;font:inherit;font-size:18px;padding:12px;border:2px solid #d1d5db;border-radius:10px;background:#fff}
+input:focus{outline:none;border-color:var(--mavi)}
+.tamamla{width:100%;margin-top:14px;background:var(--yesil);color:#fff;font-size:18px;padding:16px}
+h3{font-size:14px;color:var(--gri);margin:18px 0 6px;font-weight:600}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:8px;background:#fff;border-radius:8px;padding:8px 10px;margin-bottom:6px}
+li .kod{flex:1;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;word-break:break-all}
+li .bilgi{font-size:12px;color:var(--gri);white-space:nowrap}
+li button{padding:6px 12px;background:#fee2e2;color:var(--kirmizi)}
+li.bos{color:var(--gri);justify-content:center;background:none}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px;z-index:20}
+.kutu{background:#fff;border-radius:14px;padding:20px;max-width:420px;width:100%}
+.kutu p{font-size:17px;margin:0 0 8px;word-break:break-word}
+.kutu .satir button{flex:1}
+#modalEvet{background:var(--mavi);color:#fff}
+#flas{position:fixed;inset:0;pointer-events:none;opacity:0;z-index:30}
+</style>
+</head>
+<body>
+<header>
+  <div><div class="etiket">AÇIK PALET</div><div id="paletNo" class="buyuk">–</div></div>
+  <div class="sag"><div class="etiket">ÜRÜN</div><div id="adet" class="buyuk">–</div></div>
+</header>
+
+<main>
+  <div id="okuyucuKutu">
+    <div id="okuyucu"></div>
+    <div id="kameraKapali">Kamera kapalı — aşağıdan açın</div>
+  </div>
+  <div class="satir">
+    <button id="kameraBtn" class="ana">📷 Kamerayı Aç</button>
+    <button id="fenerBtn" class="ikincil" hidden>🔦 Işık</button>
+  </div>
+
+  <div id="sonuc" class="sonuc">Yükleniyor…</div>
+  <div id="hataKutu" class="sonuc hata" hidden style="font-size:15px;text-align:left"></div>
+
+  <form id="elleForm" class="satir" autocomplete="off">
+    <input id="elleGiris" placeholder="Okumazsa barkodu elle yazın" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+    <button type="submit" class="ikincil">Ekle</button>
+  </form>
+
+  <button id="tamamlaBtn" class="tamamla">✅ Paleti Tamamla</button>
+
+  <h3>Bu paletteki son okutulanlar</h3>
+  <ul id="liste"></ul>
+</main>
+
+<div id="modal" hidden>
+  <div class="kutu">
+    <p id="modalMetin"></p>
+    <div class="satir"><button id="modalHayir" class="ikincil"></button><button id="modalEvet"></button></div>
+  </div>
+</div>
+<div id="flas"></div>
+
+<script>
+/* ===== Ayarlar ===== */
+const GEREKEN_OKUMA = 3;        // Aynı barkod art arda kaç kez okunursa kabul edilir (doğruluk için)
+const ARDISIK_SURE = 800;       // ms — okumalar arası bu süreyi geçerse sayaç sıfırlanır
+const AYNI_KOD_BEKLEME = 1500;  // ms — kabul edilen barkod kameradan bu kadar kaybolmadan tekrar eklenmez
+
+/* ===== Durum ===== */
+let durum = { palet: null, adet: 0, sonlar: [] };
+let okuyucu = null, kameraAcik = false, fenerAcik = false, mesgul = false;
+let aday = null, adaySayi = 0, adayZaman = 0;
+let sonKabul = null, sonKabulGorulme = 0;
+let sesCtx = null;
+
+const $ = id => document.getElementById(id);
+
+/* ===== Sunucu bağlantısı =====
+   Apps Script içinde açılırsa google.script.run; ayrı sayfada (GitHub Pages) açılırsa Apps Script kapısına fetch.
+   Ayrı sayfada canlı kamera çalışır; Apps Script çerçevesi kamera iznine kapalı. */
+const API_URL = 'https://script.google.com/macros/s/AKfycbzMgQFa_sn4zQMeZHSoxyEj0V7L1fBY7QBfvyRSHXsNzcM7z4LPf7woECyAYUbykA6YUA/exec';
+const APPS_SCRIPT_ICINDE = !!(window.google && google.script && google.script.run);
+const ANAHTAR = (() => {
+  if (APPS_SCRIPT_ICINDE) return null;
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('k')) {
+    try { localStorage.setItem('barkodPaletAnahtar', h.get('k')); } catch (e) {}
+    history.replaceState(null, '', location.pathname); // anahtar adres çubuğunda kalmasın
+    return h.get('k');
+  }
+  try { return localStorage.getItem('barkodPaletAnahtar'); } catch (e) { return null; }
+})();
+
+async function sunucu(fn, ...args) {
+  if (APPS_SCRIPT_ICINDE) {
+    return new Promise((ok, red) =>
+      google.script.run.withSuccessHandler(ok).withFailureHandler(red)[fn](...args));
+  }
+  if (!ANAHTAR) throw new Error('Bu telefon tanıtılmamış. Size verilen kurulum bağlantısıyla bir kez açın.');
+  let r;
+  try {
+    r = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ anahtar: ANAHTAR, islem: fn, args })
+    });
+  } catch (e) {
+    throw new Error('İnternet yok ya da sunucuya ulaşılamadı');
+  }
+  const j = await r.json().catch(() => null);
+  if (!j) throw new Error('Sunucudan geçersiz yanıt (' + r.status + ')');
+  if (!j.ok) throw new Error(j.hata);
+  return j.sonuc;
+}
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function temizle(s) { return String(s == null ? '' : s).replace(/[\u0000-\u001F\u007F]/g, '').trim(); }
+function hataMetni(e) { return esc((e && e.message) || e || 'Bilinmeyen hata'); }
+function goster(tur, html) { const el = $('sonuc'); el.className = 'sonuc ' + (tur || ''); el.innerHTML = html; }
+
+/* ===== Ses / titreşim / ekran flaşı ===== */
+function sesHazirla() {
+  try {
+    sesCtx = sesCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (sesCtx.state === 'suspended') sesCtx.resume();
+  } catch (e) {}
+}
+function geriBildirim(tur) {
+  try {
+    if (sesCtx) {
+      const notalar = tur === 'ok' ? [[1400, 0, .12]] : tur === 'uyari' ? [[700, 0, .15], [700, .22, .15]] : [[250, 0, .4]];
+      notalar.forEach(([f, bas, sure]) => {
+        const o = sesCtx.createOscillator(), g = sesCtx.createGain();
+        o.type = 'square'; o.frequency.value = f; g.gain.value = .12;
+        o.connect(g); g.connect(sesCtx.destination);
+        const t = sesCtx.currentTime + bas; o.start(t); o.stop(t + sure);
+      });
+    }
+  } catch (e) {}
+  if (navigator.vibrate) navigator.vibrate(tur === 'ok' ? 80 : [150, 80, 150]);
+  const f = $('flas');
+  f.style.background = tur === 'ok' ? 'rgba(22,163,74,.35)' : tur === 'uyari' ? 'rgba(217,119,6,.35)' : 'rgba(220,38,38,.45)';
+  f.style.transition = 'none'; f.style.opacity = 1;
+  setTimeout(() => { f.style.transition = 'opacity .45s'; f.style.opacity = 0; }, 80);
+}
+
+/* ===== Onay penceresi ===== */
+function soru(html, evet = 'Evet', hayir = 'Vazgeç') {
+  return new Promise(ok => {
+    $('modalMetin').innerHTML = html;
+    $('modalEvet').textContent = evet;
+    $('modalHayir').textContent = hayir;
+    $('modal').hidden = false;
+    const bitir = v => { $('modal').hidden = true; $('modalEvet').onclick = $('modalHayir').onclick = null; ok(v); };
+    $('modalEvet').onclick = () => bitir(true);
+    $('modalHayir').onclick = () => bitir(false);
+  });
+}
+
+/* ===== Ekranı güncelle ===== */
+function durumGoster(d) {
+  if (d) durum = d;
+  const bek = bekleyen.length;
+  $('paletNo').textContent = durum.palet == null ? '–' : durum.palet;
+  $('adet').innerHTML = durum.adet + (bek ? ` <small style="font-size:14px;opacity:.7">+${bek}</small>` : '');
+  $('tamamlaBtn').textContent = `✅ ${durum.palet}. Paleti Tamamla (${durum.adet + bek})`;
+  const bekSatir = bekleyen.slice().reverse().map(x => `<li style="opacity:.6"><span class="kod">${esc(x.kod)}</span><span class="bilgi">kaydediliyor…</span></li>`).join('');
+  const kayitli = durum.sonlar.map(x => `<li><span class="kod">${esc(x.barkod)}</span><span class="bilgi">${esc(x.saat)}${x.giris === 'Elle' ? ' · elle' : ''}</span><button data-id="${esc(x.id)}" data-kod="${esc(x.barkod)}">✕</button></li>`).join('');
+  $('liste').innerHTML = (bekSatir + kayitli) || '<li class="bos">Bu palete henüz ürün okutulmadı</li>';
+  $('hataKutu').hidden = !hatalar.length;
+  $('hataKutu').innerHTML = hatalar.length
+    ? '⚠ KAYDEDİLEMEDİ — bunları tekrar okutun:<br>' + hatalar.map(h => `<b>${esc(h.kod)}</b> <small>(${esc(h.sebep)})</small>`).join('<br>') + '<br><small>Kapatmak için dokunun</small>'
+    : '';
+}
+
+/* ===== Kayıt =====
+   Okunan barkod hemen kabul edilir (bip), sunucuya sırayla arka planda yazılır;
+   böylece kayıt beklenmeden sıradaki ürün okutulabilir. */
+let bekleyen = [];          // sunucuya yazılmayı bekleyenler
+let hatalar = [];           // denemelere rağmen yazılamayanlar
+let zincir = Promise.resolve();
+function sirala(is) { const p = zincir.then(is); zincir = p.catch(() => {}); return p; }
+const bekle = ms => new Promise(r => setTimeout(r, ms));
+
+function ekle(kod, giris) {
+  const oge = { kod, giris };
+  bekleyen.push(oge);
+  goster('ok', '✓ ' + esc(kod) + (giris === 'Elle' ? ' <small>(elle)</small>' : ''));
+  geriBildirim('ok');
+  durumGoster();
+  return sirala(() => kaydet(kod, giris, false, 0)).finally(() => {
+    bekleyen = bekleyen.filter(x => x !== oge);
+    durumGoster();
+  });
+}
+
+async function kaydet(kod, giris, zorla, deneme) {
+  try {
+    const r = await sunucu('barkodEkle', kod, giris, zorla);
+    if (r.tekrar) {
+      // Önceki deneme aslında yazmış ama yanıtı gelmemişse: kayıt zaten var, sorun yok
+      if (deneme > 0 && r.palet === durum.palet) return true;
+      geriBildirim('uyari');
+      const yer = r.palet === durum.palet ? 'bu palete' : `<b>${r.palet}. palete</b>`;
+      goster('uyari', 'Tekrar: ' + esc(kod));
+      const evet = await soru(`<b>${esc(kod)}</b><br>daha önce ${yer} okutulmuş (${esc(r.zaman)}).<br><br>Yine de eklensin mi?`, 'Yine de ekle', 'Ekleme');
+      if (evet) return await kaydet(kod, giris, true, 0);
+      goster('uyari', 'Eklenmedi: ' + esc(kod));
+      return false;
+    }
+    durumGoster(r.durum);
+    return true;
+  } catch (e) {
+    if (deneme < 2) { await bekle(1500); return kaydet(kod, giris, zorla, deneme + 1); }
+    hatalar.push({ kod, sebep: (e && e.message) || String(e) });
+    goster('hata', 'KAYDEDİLEMEDİ: ' + esc(kod) + '<br><small>' + hataMetni(e) + '</small>');
+    geriBildirim('hata');
+    return false;
+  }
+}
+
+/* ===== Kamera ===== */
+function okundu(metin) {
+  const kod = temizle(metin);
+  if (!kod) return;
+  const simdi = Date.now();
+  // Az önce kabul edilen barkod hâlâ kamerada: tekrar ekleme
+  if (kod === sonKabul && simdi - sonKabulGorulme < AYNI_KOD_BEKLEME) { sonKabulGorulme = simdi; return; }
+  if (!$('modal').hidden) return;
+  // Doğruluk: aynı sonuç art arda GEREKEN_OKUMA kez gelmeli
+  if (kod === aday && simdi - adayZaman < ARDISIK_SURE) adaySayi++;
+  else { aday = kod; adaySayi = 1; }
+  adayZaman = simdi;
+  if (adaySayi >= GEREKEN_OKUMA) {
+    aday = null; adaySayi = 0;
+    sonKabul = kod; sonKabulGorulme = simdi;
+    ekle(kod, 'Kamera');
+  }
+}
+
+function kameraHatasi(e) {
+  const ad = (e && e.name) || '';
+  const m = String((e && e.message) || e || '');
+  if (ad === 'NotAllowedError' || /permission|izin|NotAllowed/i.test(m))
+    return 'Kamera izni verilmedi. Tarayıcının adres çubuğundaki kilit simgesinden bu siteye kamera izni verin, sonra tekrar deneyin.';
+  if (ad === 'NotFoundError' || /NotFound|Requested device/i.test(m)) return 'Kamera bulunamadı.';
+  if (ad === 'NotReadableError' || /NotReadable|Could not start/i.test(m)) return 'Kamera başka bir uygulama tarafından kullanılıyor olabilir. Onu kapatıp tekrar deneyin.';
+  return 'Kamera açılamadı: ' + esc(m) + '<br><small>Elle giriş kullanılabilir.</small>';
+}
+
+async function kameraAc() {
+  sesHazirla();
+  if (typeof Html5Qrcode === 'undefined') {
+    goster('hata', 'Barkod okuyucu yüklenemedi. İnterneti kontrol edip sayfayı yenileyin.');
+    return;
+  }
+  const F = Html5QrcodeSupportedFormats;
+  if (!okuyucu) {
+    okuyucu = new Html5Qrcode('okuyucu', {
+      verbose: false,
+      formatsToSupport: [F.CODE_128, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_39, F.CODE_93, F.ITF, F.QR_CODE, F.DATA_MATRIX],
+      useBarCodeDetectorIfSupported: true,
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+    });
+  }
+  $('kameraBtn').disabled = true;
+  try {
+    await okuyucu.start({ facingMode: 'environment' }, {
+      fps: 15,
+      // Yatay şerit: tek barkoda nişan almayı kolaylaştırır, yanlış barkodu okuma riskini azaltır
+      qrbox: (w, h) => ({ width: Math.max(60, Math.floor(w * 0.85)), height: Math.max(60, Math.floor(Math.min(h * 0.6, w * 0.4))) }),
+      videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+    }, okundu, () => {});
+    kameraAcik = true;
+    $('kameraKapali').hidden = true;
+    $('kameraBtn').textContent = '⏹ Kamerayı Kapat';
+    goster('', 'Barkodu çerçevenin içine tutun');
+    try {
+      const yet = okuyucu.getRunningTrackCapabilities();
+      if (yet.torch) $('fenerBtn').hidden = false;
+      if (yet.focusMode && yet.focusMode.includes('continuous'))
+        await okuyucu.applyVideoConstraints({ advanced: [{ focusMode: 'continuous' }] });
+    } catch (e) {}
+  } catch (e) {
+    goster('hata', kameraHatasi(e));
+    geriBildirim('hata');
+  } finally {
+    $('kameraBtn').disabled = false;
+  }
+}
+
+async function kameraKapat() {
+  try { if (okuyucu && kameraAcik) await okuyucu.stop(); } catch (e) {}
+  kameraAcik = false; fenerAcik = false;
+  $('kameraKapali').hidden = false;
+  $('fenerBtn').hidden = true;
+  $('kameraBtn').textContent = '📷 Kamerayı Aç';
+}
+
+let otoKamera = !APPS_SCRIPT_ICINDE; // ayrı sayfada kamera kendiliğinden açılır
+$('kameraBtn').onclick = () => {
+  if (kameraAcik) { otoKamera = false; kameraKapat(); } else { otoKamera = !APPS_SCRIPT_ICINDE; kameraAc(); }
+};
+document.addEventListener('pointerdown', sesHazirla); // ses ilk dokunuşta etkinleşir (tarayıcı kuralı)
+$('fenerBtn').onclick = async () => {
+  try {
+    await okuyucu.applyVideoConstraints({ advanced: [{ torch: !fenerAcik }] });
+    fenerAcik = !fenerAcik;
+    $('fenerBtn').textContent = fenerAcik ? '🔦 Kapat' : '🔦 Işık';
+  } catch (e) { goster('uyari', 'Işık açılamadı'); }
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && kameraAcik) kameraKapat();
+  else if (!document.hidden && !kameraAcik && otoKamera) kameraAc(); // uygulamaya geri dönünce kamera yeniden açılır
+});
+
+/* ===== Elle giriş ===== */
+// EAN/UPC/GTIN kontrol hanesi: true = doğru, false = yanlış, null = bu türden değil
+function gtinKontrol(s) {
+  if (!/^\d+$/.test(s) || ![8, 12, 13, 14].includes(s.length)) return null;
+  const d = s.split('').map(Number);
+  const kontrol = d.pop();
+  let t = 0;
+  d.reverse().forEach((x, i) => { t += x * (i % 2 === 0 ? 3 : 1); });
+  return (10 - (t % 10)) % 10 === kontrol;
+}
+
+$('elleForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  sesHazirla();
+  const kod = temizle($('elleGiris').value);
+  if (!kod) { $('elleGiris').focus(); return; }
+  if (gtinKontrol(kod) === false) {
+    const devam = await soru(`<b>${esc(kod)}</b><br>kontrol hanesi tutmuyor — yanlış yazılmış olabilir.<br><br>Yine de eklensin mi?`, 'Evet, ekle', 'Düzelt');
+    if (!devam) { $('elleGiris').focus(); return; }
+  }
+  $('elleGiris').value = '';
+  ekle(kod, 'Elle');
+});
+
+$('hataKutu').onclick = () => { hatalar = []; durumGoster(); };
+
+/* ===== Paleti tamamla ===== */
+$('tamamlaBtn').onclick = async () => {
+  if (mesgul || durum.palet == null) return;
+  if (bekleyen.length) { goster('uyari', 'Kayıtlar yazılıyor, birkaç saniye sonra tekrar basın'); return; }
+  if (!durum.adet) { goster('uyari', 'Bu palet boş, tamamlanacak ürün yok'); return; }
+  const evet = await soru(`<b>${durum.palet}. palet</b> tamamlansın mı?<br>Üzerinde <b>${durum.adet}</b> ürün var.`, 'Tamamla', 'Vazgeç');
+  if (!evet) return;
+  if (bekleyen.length) { goster('uyari', 'Kayıtlar yazılıyor, birkaç saniye sonra tekrar basın'); return; }
+  mesgul = true;
+  goster('bekle', 'Palet kapatılıyor…');
+  try {
+    const r = await sirala(() => sunucu('paletiTamamla', durum.palet));
+    durumGoster(r.durum);
+    goster('ok', `${r.kapanan.no}. palet tamamlandı (${r.kapanan.adet} ürün)<br><small>Şimdi ${r.durum.palet}. palete okutuyorsunuz</small>`);
+    geriBildirim('ok');
+  } catch (e) {
+    goster('hata', hataMetni(e));
+    geriBildirim('hata');
+  } finally {
+    mesgul = false;
+  }
+};
+
+/* ===== Kayıt silme ===== */
+$('liste').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-id]');
+  if (!b || mesgul) return;
+  const kod = b.dataset.kod;
+  if (!(await soru(`<b>${esc(kod)}</b><br>bu paletten silinsin mi?`, 'Sil', 'Vazgeç'))) return;
+  mesgul = true;
+  try {
+    durumGoster(await sirala(() => sunucu('kayitSil', b.dataset.id)));
+    goster('uyari', 'Silindi: ' + esc(kod));
+  } catch (err) {
+    goster('hata', hataMetni(err));
+  } finally {
+    mesgul = false;
+  }
+});
+
+/* ===== Başlangıç ===== */
+sunucu('durumGetir')
+  .then(d => {
+    durumGoster(d);
+    goster('', 'Kamerayı açın veya barkodu elle yazın');
+    if (otoKamera) kameraAc();
+  })
+  .catch(e => goster('hata', 'Bağlanılamadı: ' + hataMetni(e)));
+</script>
+</body>
+</html>
